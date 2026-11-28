@@ -36,7 +36,32 @@ struct IslandLayout: Equatable {
             barHeight = menuBar > 5 ? menuBar : 24
         }
     }
+}
 
-    /// Primary display (the one with the menu bar).
-    static var preferredScreen: NSScreen? { NSScreen.screens.first ?? NSScreen.main }
+/// Connected displays, identified by a UUID that survives reconnects and rearrangement.
+enum Displays {
+    struct Display: Identifiable, Hashable {
+        let id: String
+        let name: String
+    }
+
+    static var all: [Display] {
+        NSScreen.screens.compactMap { screen in
+            uuid(of: screen).map { Display(id: $0, name: screen.localizedName) }
+        }
+    }
+
+    /// The chosen display if connected, otherwise the primary display (the one with the menu bar).
+    static func screen(for displayID: String?) -> NSScreen? {
+        if let displayID, let screen = NSScreen.screens.first(where: { uuid(of: $0) == displayID }) {
+            return screen
+        }
+        return NSScreen.screens.first ?? NSScreen.main
+    }
+
+    static func uuid(of screen: NSScreen) -> String? {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
 }

@@ -12,7 +12,10 @@ private final class KeyablePanel: NSPanel {
 
 /// First click on a non-activating panel fires SwiftUI actions instead of only focusing it.
 private final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    var onMouseDown: (() -> Void)?
+
     override func mouseDown(with event: NSEvent) {
+        onMouseDown?()
         window?.makeKey()
         super.mouseDown(with: event)
     }
@@ -24,9 +27,16 @@ private final class IslandHostingView<Content: View>: NSHostingView<Content> {
 /// to the collapsed bar when idle, so the transparent area never swallows menu-bar clicks.
 @MainActor
 final class IslandController {
+    /// Short dwell before hover opens the island, so sweeping across the menu bar doesn't.
+    private static let hoverOpenDelay: TimeInterval = 0.15
+    private static let hoverCloseDelay: TimeInterval = 0.35
+
     private let state: AppState
     private var panel: KeyablePanel!
     private var shrinkWork: DispatchWorkItem?
+    private var hoverWork: DispatchWorkItem?
+    /// Hover-opened islands close when the pointer leaves; any click inside makes them stay.
+    private var openedByHover = false
     private var monitors: [Any] = []
 
     init(state: AppState) {
@@ -41,6 +51,7 @@ final class IslandController {
             defer: false
         )
         panel.isFloatingPanel = true
+        panel.acceptsMouseMovedEvents = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 2)
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -49,8 +60,13 @@ final class IslandController {
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
-        let host = IslandHostingView(rootView: IslandView(state: state, onToggle: { [weak self] in self?.toggle() }))
+        let host = IslandHostingView(rootView: IslandView(
+            state: state,
+            onToggle: { [weak self] in self?.toggle() },
+            onHover: { [weak self] in self?.hoverChanged($0) }
+        ))
         host.sizingOptions = []
+        host.onMouseDown = { [weak self] in self?.openedByHover = false }
         panel.contentView = host
         self.panel = panel
 
@@ -62,23 +78,33 @@ final class IslandController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshScreen() }
         }
+        state.onDisplayChange = { [weak self] in self?.refreshScreen() }
         installMonitors()
     }
 
     func toggle() {
-        state.isExpanded ? collapse() : expand()
+        state.isExpanded ? collapse() : expand(byHover: false)
     }
 
-    func expand() {
+    private func expand(byHover: Bool) {
         shrinkWork?.cancel()
+        hoverWork?.cancel()
+        openedByHover = byHover
         setFrame(expanded: true)
-        panel.makeKeyAndOrderFront(nil)
+        // Hover must not take key focus from the app the user is typing in.
+        if byHover {
+            panel.orderFrontRegardless()
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+        }
         withAnimation(IslandAnimation.open) { state.isExpanded = true }
         Task { await state.reminders.reload() }
     }
 
     func collapse() {
+        hoverWork?.cancel()
         guard state.isExpanded else { return }
+        openedByHover = false
         withAnimation(IslandAnimation.close) { state.isExpanded = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.state.isExpanded else { return }
@@ -88,14 +114,33 @@ final class IslandController {
         DispatchQueue.main.asyncAfter(deadline: .now() + IslandAnimation.closeSettle, execute: work)
     }
 
+    private func hoverChanged(_ inside: Bool) {
+        hoverWork?.cancel()
+        hoverWork = nil
+        let action: () -> Void
+        let delay: TimeInterval
+        if inside {
+            guard state.expandTrigger == .hover, !state.isExpanded else { return }
+            action = { [weak self] in self?.expand(byHover: true) }
+            delay = Self.hoverOpenDelay
+        } else {
+            guard state.isExpanded, openedByHover else { return }
+            action = { [weak self] in self?.collapse() }
+            delay = Self.hoverCloseDelay
+        }
+        let work = DispatchWorkItem(block: action)
+        hoverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     private func refreshScreen() {
-        guard let screen = IslandLayout.preferredScreen else { return }
+        guard let screen = Displays.screen(for: state.displayID) else { return }
         state.layout = IslandLayout(screen: screen)
         setFrame(expanded: state.isExpanded)
     }
 
     private func setFrame(expanded: Bool) {
-        guard let screen = IslandLayout.preferredScreen else { return }
+        guard let screen = Displays.screen(for: state.displayID) else { return }
         let layout = state.layout
         let width = (expanded ? layout.expandedWidth : layout.collapsedWidth) + 2 * IslandLayout.shoulder
         let height = expanded ? IslandLayout.expandedMaxHeight : layout.barHeight

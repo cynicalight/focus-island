@@ -4,20 +4,20 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let state = AppState()
     private var island: IslandController!
+    private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
-    private let recorder = ShortcutRecorder()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         island = IslandController(state: state)
+        settings = SettingsWindowController(state: state)
+        state.openSettings = { [weak self] in
+            self?.island.collapse()
+            self?.settings.show()
+        }
         island.show()
         HotKey.shared.action = { [weak self] in self?.island.toggle() }
-        registerShortcut()
         setupStatusItem()
         state.start()
-    }
-
-    private func registerShortcut() {
-        state.shortcutRegistered = HotKey.shared.register(state.shortcut)
     }
 
     // MARK: Status item
@@ -32,25 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let toggle = NSMenuItem(
+        menu.addItem(NSMenuItem(
             title: state.isExpanded ? "收起" : "展开待办（\(state.shortcut.display)）",
             action: #selector(toggleIsland), keyEquivalent: ""
-        )
-        menu.addItem(toggle)
+        ))
+        menu.addItem(NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(.separator())
-
-        let modeHeader = NSMenuItem(title: "识别当前活动", action: nil, keyEquivalent: "")
-        modeHeader.isEnabled = false
-        menu.addItem(modeHeader)
-        for mode in ActivityMonitor.Mode.allCases {
-            let item = NSMenuItem(title: mode.title, action: #selector(selectMode(_:)), keyEquivalent: "")
-            item.representedObject = mode.rawValue
-            item.state = state.mode == mode ? .on : .off
-            item.indentationLevel = 1
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "设置快捷键…（当前 \(state.shortcut.display)）", action: #selector(recordShortcut), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "刷新提醒事项", action: #selector(reloadReminders), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "打开“提醒事项”", action: #selector(openReminders), keyEquivalent: ""))
         menu.addItem(.separator())
@@ -62,18 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleIsland() { island.toggle() }
 
-    @objc private func selectMode(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let mode = ActivityMonitor.Mode(rawValue: raw) else { return }
-        state.mode = mode
-    }
+    @objc private func openSettings() { settings.show() }
 
-    @objc private func recordShortcut() {
-        HotKey.shared.unregister()
-        recorder.begin { [weak self] shortcut in
-            guard let self else { return }
-            if let shortcut { self.state.shortcut = shortcut }
-            self.registerShortcut()
-        }
+    /// Opening the app again (Finder, Spotlight, `open`) shows Settings: the reliable entry
+    /// point when the status item is hidden behind the notch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settings.show()
+        return false
     }
 
     @objc private func reloadReminders() {

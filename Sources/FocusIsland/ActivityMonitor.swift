@@ -34,7 +34,7 @@ final class ActivityMonitor {
         var title: String {
             switch self {
             case .window: "应用 + 窗口标题"
-            case .ocr: "OCR 屏幕文字（每秒）"
+            case .ocr: "OCR 屏幕文字"
             }
         }
     }
@@ -47,6 +47,9 @@ final class ActivityMonitor {
     private var timer: Timer?
     private var ocrTask: Task<Void, Never>?
     private var ocrLines: [String] = []
+    private var lastOCRStart = Date.distantPast
+    /// Seconds between OCR passes; the window title is still sampled every second.
+    var ocrInterval: TimeInterval = 1
     private var ocrPid: pid_t = 0
     private var current = Activity.empty
 
@@ -79,7 +82,9 @@ final class ActivityMonitor {
         )
         onUpdate(current)
 
-        guard mode == .ocr, ocrTask == nil, Permissions.isScreenCaptureGranted else { return }
+        guard mode == .ocr, ocrTask == nil, Permissions.isScreenCaptureGranted,
+              Date().timeIntervalSince(lastOCRStart) >= ocrInterval - 0.1 else { return }
+        lastOCRStart = Date()
         ocrTask = Task { [weak self] in
             let lines = await ScreenOCR.recognizeFrontWindow(pid: pid)
             guard let self else { return }

@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import SwiftUI
 
 struct Shortcut: Codable, Equatable {
     var keyCode: UInt32
@@ -82,74 +81,5 @@ final class HotKey {
             DispatchQueue.main.async { MainActor.assumeIsolated { HotKey.shared.action() } }
             return noErr
         }, 1, &spec, nil, &handlerRef)
-    }
-}
-
-/// Small floating window that captures the next modifier+key combination.
-@MainActor
-final class ShortcutRecorder {
-    private var window: NSPanel?
-    private var monitor: Any?
-    private var completion: ((Shortcut?) -> Void)?
-
-    func begin(completion: @escaping (Shortcut?) -> Void) {
-        finish(nil)
-        self.completion = completion
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 110),
-            styleMask: [.titled, .closable, .nonactivatingPanel, .hudWindow, .utilityWindow],
-            backing: .buffered, defer: false
-        )
-        panel.title = "设置快捷键"
-        panel.level = .floating
-        panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: RecorderView())
-        panel.center()
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-        window = panel
-
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            if event.keyCode == UInt16(kVK_Escape) {
-                self.finish(nil)
-            } else if let shortcut = Shortcut(event: event) {
-                self.finish(shortcut)
-            }
-            return nil
-        }
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) {
-            [weak self] _ in
-            MainActor.assumeIsolated { self?.finish(nil) }
-        }
-    }
-
-    private func finish(_ shortcut: Shortcut?) {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        let done = completion
-        completion = nil
-        if let window {
-            self.window = nil
-            NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
-            window.orderOut(nil)
-        }
-        done?(shortcut)
-    }
-}
-
-private struct RecorderView: View {
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "keyboard")
-                .font(.system(size: 22))
-            Text("按下新的快捷键组合")
-                .font(.headline)
-            Text("需包含 ⌃ / ⌥ / ⌘ 之一，Esc 取消")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 }

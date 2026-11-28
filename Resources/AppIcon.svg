@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- FocusIsland: the notch is a little creature watching over a tiny island; the sun is a done checkmark.
+       Sketch style: fills are misregistered a few px from the ink lines, like a riso print. -->
+  <defs>
+    <clipPath id="card">
+      <path d="M290 102 C 180 100, 104 170, 102 292 L 100 730 C 98 850, 176 922, 292 924 L 734 922 C 852 924, 924 850, 922 732 L 924 290 C 926 174, 850 100, 732 102 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- paper card -->
+  <path d="M290 102 C 180 100, 104 170, 102 292 L 100 730 C 98 850, 176 922, 292 924 L 734 922 C 852 924, 924 850, 922 732 L 924 290 C 926 174, 850 100, 732 102 Z"
+        fill="#FBF3E4"/>
+
+  <g clip-path="url(#card)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- sea -->
+    <path d="M80 760 C 300 742, 720 748, 960 756 L 960 960 L 80 960 Z" fill="#8FD3DF"/>
+
+    <!-- sun with a check (fill offset, then ink) -->
+    <circle cx="330" cy="380" r="72" fill="#FF9A4D"/>
+    <path d="M318 300 C 360 298, 392 332, 390 372 C 388 414, 356 446, 316 444 C 274 442, 246 410, 248 370 C 250 330, 280 302, 324 302"
+          fill="none" stroke="#1B1B1B" stroke-width="13"/>
+    <path d="M296 380 L 322 406 L 372 346" fill="none" stroke="#1B1B1B" stroke-width="16"/>
+    <path d="M236 300 L 214 280 M 318 262 L 320 234 M 410 300 L 432 282 M 214 384 L 186 388"
+          fill="none" stroke="#1B1B1B" stroke-width="11"/>
+
+    <!-- island sand -->
+    <path d="M338 742 C 380 640, 650 628, 710 742 Z" fill="#F6C76B"/>
+    <path d="M324 752 C 372 652, 630 622, 702 750" fill="none" stroke="#1B1B1B" stroke-width="14"/>
+
+    <!-- palm trunk -->
+    <path d="M528 672 C 516 590, 540 520, 598 462" fill="none" stroke="#1B1B1B" stroke-width="17"/>
+    <path d="M524 630 L 548 626 M 528 584 L 552 584 M 544 538 L 566 544 M 566 500 L 586 510"
+          fill="none" stroke="#1B1B1B" stroke-width="9"/>
+
+    <!-- palm leaves -->
+    <path d="M604 458 C 640 404, 712 400, 748 444 C 700 432, 660 440, 604 458 Z" fill="#7CC37A"/>
+    <path d="M600 466 C 552 412, 480 420, 452 470 C 498 452, 548 452, 600 466 Z" fill="#7CC37A"/>
+    <path d="M598 456 C 640 402, 712 398, 744 446 M 598 462 C 556 414, 484 418, 456 468
+             M 598 458 C 616 400, 666 370, 702 384 M 598 458 C 574 404, 520 384, 490 404
+             M 600 462 C 636 490, 664 530, 662 568"
+          fill="none" stroke="#1B1B1B" stroke-width="13"/>
+
+    <!-- waves -->
+    <path d="M150 818 q 36 -26 72 0 t 72 0 M 640 812 q 36 -26 72 0 t 72 0 t 72 0 M 380 872 q 32 -22 64 0 t 64 0"
+          fill="none" stroke="#1B1B1B" stroke-width="11"/>
+    <path d="M90 762 C 300 744, 720 750, 950 758" fill="none" stroke="#1B1B1B" stroke-width="12"/>
+
+    <!-- the notch: a little island-keeper peeking down from the top edge -->
+    <path d="M368 80 L 372 186 C 374 220, 396 236, 430 236 L 596 234 C 630 234, 650 216, 652 184 L 656 80 Z"
+          fill="#1B1B1B"/>
+    <circle cx="470" cy="180" r="13" fill="#FBF3E4"/>
+    <circle cx="556" cy="180" r="13" fill="#FBF3E4"/>
+    <path d="M498 208 q 14 12 28 0" fill="none" stroke="#FBF3E4" stroke-width="7"/>
+    <!-- glance lines toward the island -->
+    <path d="M512 268 L 514 300 M 470 266 L 452 292 M 556 266 L 574 292"
+          fill="none" stroke="#1B1B1B" stroke-width="9" stroke-dasharray="1 0"/>
+  </g>
+
+  <!-- card outline, drawn twice slightly off for a hand-inked edge -->
+  <path d="M290 102 C 180 100, 104 170, 102 292 L 100 730 C 98 850, 176 922, 292 924 L 734 922 C 852 924, 924 850, 922 732 L 924 290 C 926 174, 850 100, 732 102 Z"
+        fill="none" stroke="#1B1B1B" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M296 108 C 186 104, 110 176, 106 296 L 106 726 C 104 846, 180 918, 296 918"
+        fill="none" stroke="#1B1B1B" stroke-width="5" stroke-linecap="round" opacity="0.5"/>
+</svg>

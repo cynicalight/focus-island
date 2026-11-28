@@ -4,6 +4,7 @@ import SwiftUI
 struct IslandView: View {
     let state: AppState
     let onToggle: () -> Void
+    let onHover: (Bool) -> Void
 
     var body: some View {
         let layout = state.layout
@@ -29,6 +30,7 @@ struct IslandView: View {
             )
             .fill(.black)
         )
+        .onHover(perform: onHover)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(expanded ? IslandAnimation.open : IslandAnimation.close, value: expanded)
         .environment(\.colorScheme, .dark)
@@ -84,9 +86,19 @@ private struct CollapsedBar: View {
 
     @ViewBuilder private var trailing: some View {
         if state.isExpanded {
-            Text(state.shortcut.display)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+            HStack(spacing: 10) {
+                Text(state.shortcut.display)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.5))
+                Button(action: state.openSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+                .help("设置")
+                .accessibilityLabel("设置")
+            }
         } else if state.focusItem != nil {
             HStack(spacing: 5) {
                 MorphText(state.activity.appName, font: .system(size: 11), color: .white.opacity(0.6))
@@ -168,7 +180,7 @@ private struct PermissionHints: View {
                 hint("OCR 需要“屏幕录制”权限", pane: .screenCapture)
             }
             if !state.shortcutRegistered {
-                Text("快捷键 \(state.shortcut.display) 被其他应用占用，请在菜单栏图标中重新设置")
+                Text("快捷键 \(state.shortcut.display) 被其他应用占用，请在设置中重新录制")
                     .font(.system(size: 11))
                     .foregroundStyle(.yellow)
             }

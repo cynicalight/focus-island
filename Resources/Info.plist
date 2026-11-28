@@ -4,6 +4,7 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundleExecutable</key><string>FocusIsland</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>app.focusisland.FocusIsland</string>
     <key>CFBundleName</key><string>FocusIsland</string>
     <key>CFBundleDisplayName</key><string>FocusIsland</string>

@@ -2,6 +2,18 @@ import AppKit
 import FocusIslandCore
 import Observation
 
+enum ExpandTrigger: String, CaseIterable {
+    case hover
+    case click
+
+    var title: String {
+        switch self {
+        case .hover: "悬停展开"
+        case .click: "点击展开"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppState {
@@ -9,7 +21,12 @@ final class AppState {
         static let pinned = "pinnedReminderID"
         static let mode = "activityMode"
         static let shortcut = "shortcut"
+        static let expandTrigger = "expandTrigger"
+        static let displayID = "displayID"
+        static let ocrInterval = "ocrInterval"
     }
+
+    static let ocrIntervals: [TimeInterval] = [1, 2, 5, 10, 30]
 
     var isExpanded = false
     var layout = IslandLayout.placeholder
@@ -17,7 +34,7 @@ final class AppState {
     private(set) var matchedID: String?
     private(set) var accessibilityTrusted = false
     private(set) var screenCaptureGranted = false
-    var shortcutRegistered = true
+    private(set) var shortcutRegistered = true
 
     var pinnedID: String? {
         didSet { UserDefaults.standard.set(pinnedID, forKey: Keys.pinned) }
@@ -36,10 +53,33 @@ final class AppState {
             if let data = try? JSONEncoder().encode(shortcut) {
                 UserDefaults.standard.set(data, forKey: Keys.shortcut)
             }
+            registerShortcut()
+        }
+    }
+
+    var expandTrigger: ExpandTrigger {
+        didSet { UserDefaults.standard.set(expandTrigger.rawValue, forKey: Keys.expandTrigger) }
+    }
+
+    /// Display UUID the island lives on; nil = the primary display (the one with the menu bar).
+    var displayID: String? {
+        didSet {
+            UserDefaults.standard.set(displayID, forKey: Keys.displayID)
+            onDisplayChange?()
+        }
+    }
+
+    var ocrInterval: TimeInterval {
+        didSet {
+            UserDefaults.standard.set(ocrInterval, forKey: Keys.ocrInterval)
+            monitor.ocrInterval = ocrInterval
         }
     }
 
     let reminders = RemindersStore()
+    @ObservationIgnored var onDisplayChange: (() -> Void)?
+    /// Set by AppDelegate; the island's gear button calls it (the status item may be hidden by the notch).
+    @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored private var monitor: ActivityMonitor!
 
     init() {
@@ -48,18 +88,34 @@ final class AppState {
         mode = defaults.string(forKey: Keys.mode).flatMap(ActivityMonitor.Mode.init(rawValue:)) ?? .window
         shortcut = defaults.data(forKey: Keys.shortcut)
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .default
+        expandTrigger = defaults.string(forKey: Keys.expandTrigger).flatMap(ExpandTrigger.init(rawValue:)) ?? .hover
+        displayID = defaults.string(forKey: Keys.displayID)
+        ocrInterval = defaults.object(forKey: Keys.ocrInterval) as? Double ?? 1
         monitor = ActivityMonitor(mode: mode) { [weak self] activity in
             self?.update(activity: activity)
         }
+        monitor.ocrInterval = ocrInterval
     }
 
     func start() {
         accessibilityTrusted = Permissions.requestAccessibility()
         if mode == .ocr { Permissions.requestScreenCapture() }
+        registerShortcut()
         monitor.start()
         let reminders = reminders
         let onChange: () -> Void = { [weak self] in self?.rematch() }
         Task { await reminders.start(onChange: onChange) }
+    }
+
+    // MARK: Shortcut
+
+    /// Releases the global hotkey so the recorder can receive the combination it currently owns.
+    func pauseShortcut() {
+        HotKey.shared.unregister()
+    }
+
+    func registerShortcut() {
+        shortcutRegistered = HotKey.shared.register(shortcut)
     }
 
     // MARK: Derived

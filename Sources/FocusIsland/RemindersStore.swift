@@ -49,15 +49,33 @@ struct TodoItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Apple Reminders via EventKit: incomplete reminders across all lists.
+struct ReminderList: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let color: Color
+}
+
+/// Apple Reminders via EventKit: incomplete reminders from the lists not hidden in Settings.
 @MainActor
 @Observable
 final class RemindersStore {
     enum Access { case unknown, granted, denied }
 
+    private static let excludedKey = "excludedListIDs"
+
     private(set) var items: [TodoItem] = []
+    private(set) var lists: [ReminderList] = []
     private(set) var access: Access = .unknown
     private(set) var lastError: String?
+
+    /// Hidden lists are stored as exclusions so newly created lists show up by default.
+    var excludedListIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: excludedKey) ?? []) {
+        didSet {
+            guard excludedListIDs != oldValue else { return }
+            UserDefaults.standard.set(Array(excludedListIDs), forKey: Self.excludedKey)
+            Task { await reload() }
+        }
+    }
 
     @ObservationIgnored private let store = EKEventStore()
     @ObservationIgnored private var onChange: (() -> Void)?
@@ -85,10 +103,22 @@ final class RemindersStore {
 
     func reload() async {
         guard access == .granted else { return }
-        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
-        let fetched: [TodoItem] = await withCheckedContinuation { continuation in
-            store.fetchReminders(matching: predicate) { reminders in
-                continuation.resume(returning: (reminders ?? []).map(TodoItem.init))
+        let calendars = store.calendars(for: .reminder)
+        let allLists = calendars.map {
+            ReminderList(id: $0.calendarIdentifier, title: $0.title, color: Color(cgColor: $0.cgColor))
+        }
+        if allLists != lists { lists = allLists }
+        let selected = calendars.filter { !excludedListIDs.contains($0.calendarIdentifier) }
+        // An empty calendar array would mean "all lists" to EventKit.
+        let fetched: [TodoItem]
+        if selected.isEmpty {
+            fetched = []
+        } else {
+            let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: selected)
+            fetched = await withCheckedContinuation { continuation in
+                store.fetchReminders(matching: predicate) { reminders in
+                    continuation.resume(returning: (reminders ?? []).map(TodoItem.init))
+                }
             }
         }
         let sorted = fetched.filter { !$0.title.isEmpty }.sorted(by: TodoItem.ordered)
