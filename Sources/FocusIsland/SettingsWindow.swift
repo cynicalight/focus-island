@@ -75,6 +75,10 @@ private struct SettingsView: View {
             }
 
             Section {
+                Picker("范围", selection: scopeBinding) {
+                    ForEach(ReminderScope.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 if state.reminders.lists.isEmpty {
                     Text(state.reminders.access == .granted ? "没有提醒事项列表" : "未获得“提醒事项”访问权限")
                         .foregroundStyle(.secondary)
@@ -89,9 +93,9 @@ private struct SettingsView: View {
                     }
                 }
             } header: {
-                Text("显示的提醒事项列表")
+                Text("显示的提醒事项")
             } footer: {
-                Text("新建的列表默认显示。")
+                Text("“今天”包含今天到期和已过期的提醒，“已计划”包含所有设了日期的提醒，和“提醒事项”App 里的同名智能列表规则一致。范围和下面的列表开关同时生效；新建的列表默认显示。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -99,6 +103,10 @@ private struct SettingsView: View {
         .formStyle(.grouped)
         .frame(minWidth: 420, minHeight: 420)
         .onAppear { loginStatus = SMAppService.mainApp.status }
+    }
+
+    private var scopeBinding: Binding<ReminderScope> {
+        Binding { state.reminders.scope } set: { state.reminders.scope = $0 }
     }
 
     private var launchAtLogin: Binding<Bool> {

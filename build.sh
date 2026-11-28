@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build FocusIsland.app into ./build. Usage: ./build.sh [--run]
+# Build a universal FocusIsland.app into ./build. Usage: ./build.sh [--run]
 set -euo pipefail
 cd "$(dirname "$0")"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/FocusIsland"
+swift build -c release --arch arm64 --arch x86_64
+BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/FocusIsland"
 APP="build/FocusIsland.app"
 
 rm -rf "$APP"
@@ -12,12 +12,24 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/FocusIsland"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Readable by every user regardless of the builder's umask (copies keep these modes on install).
+chmod -R u=rwX,go=rX "$APP"
 
-# A stable signing identity keeps TCC grants (Accessibility, Screen Recording) across rebuilds;
-# ad-hoc signing ("-") works but macOS asks again after every build.
-IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
-codesign --force --options runtime --sign "${IDENTITY:--}" "$APP"
-echo "Built $APP (signed with: ${IDENTITY:-ad-hoc})"
+# Signing identity, first found wins:
+#   1. $SIGN_IDENTITY
+#   2. "FocusIsland Release" — the self-signed release certificate (see README). Releases must use it:
+#      macOS keys Accessibility / Screen Recording grants to the signing certificate, so a constant
+#      certificate keeps those grants across updates.
+#   3. any "Apple Development" certificate
+#   4. ad-hoc ("-"): runs, but macOS asks for permissions again after every build.
+# Self-signed certificates are untrusted, so look them up without `-v` and sign by SHA-1.
+find_identity() {
+    security find-identity -p codesigning 2>/dev/null | awk -v name="$1" 'index($0, "\"" name) { print $2; exit }'
+}
+IDENTITY="${SIGN_IDENTITY:-$(find_identity "FocusIsland Release")}"
+IDENTITY="${IDENTITY:-$(find_identity "Apple Development")}"
+codesign --force --options runtime --timestamp=none --sign "${IDENTITY:--}" "$APP"
+echo "Built $APP (signed with: $(codesign -dvv "$APP" 2>&1 | awk -F= '/^Authority=/ {print $2; exit}' || true))"
 
 if [[ "${1:-}" == "--run" ]]; then
     pkill -x FocusIsland 2>/dev/null || true

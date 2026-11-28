@@ -55,13 +55,42 @@ struct ReminderList: Identifiable, Equatable {
     let color: Color
 }
 
-/// Apple Reminders via EventKit: incomplete reminders from the lists not hidden in Settings.
+/// Apple's smart lists. EventKit only exposes real lists, so these are rebuilt as filters
+/// with the Reminders app's rules: Today = due today or overdue, Scheduled = has a due date.
+enum ReminderScope: String, CaseIterable {
+    case all
+    case today
+    case scheduled
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .today: "今天"
+        case .scheduled: "已计划"
+        }
+    }
+
+    func includes(_ item: TodoItem, now: Date = .now) -> Bool {
+        switch self {
+        case .all: return true
+        case .scheduled: return item.due != nil
+        case .today:
+            guard let due = item.due else { return false }
+            let calendar = Calendar.current
+            let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+            return due < startOfTomorrow
+        }
+    }
+}
+
+/// Apple Reminders via EventKit: incomplete reminders in the chosen scope, from the lists not hidden in Settings.
 @MainActor
 @Observable
 final class RemindersStore {
     enum Access { case unknown, granted, denied }
 
     private static let excludedKey = "excludedListIDs"
+    private static let scopeKey = "reminderScope"
 
     private(set) var items: [TodoItem] = []
     private(set) var lists: [ReminderList] = []
@@ -73,6 +102,14 @@ final class RemindersStore {
         didSet {
             guard excludedListIDs != oldValue else { return }
             UserDefaults.standard.set(Array(excludedListIDs), forKey: Self.excludedKey)
+            Task { await reload() }
+        }
+    }
+
+    var scope: ReminderScope = UserDefaults.standard.string(forKey: scopeKey).flatMap(ReminderScope.init(rawValue:)) ?? .all {
+        didSet {
+            guard scope != oldValue else { return }
+            UserDefaults.standard.set(scope.rawValue, forKey: Self.scopeKey)
             Task { await reload() }
         }
     }
@@ -121,7 +158,8 @@ final class RemindersStore {
                 }
             }
         }
-        let sorted = fetched.filter { !$0.title.isEmpty }.sorted(by: TodoItem.ordered)
+        let now = Date.now
+        let sorted = fetched.filter { !$0.title.isEmpty && scope.includes($0, now: now) }.sorted(by: TodoItem.ordered)
         if sorted != items { items = sorted }
         onChange?()
     }
