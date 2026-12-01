@@ -5,7 +5,7 @@
 macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和外形参考 [CodeIsland](https://github.com/wxtsky/CodeIsland)（MIT）。
 
 - **收起时**：刘海两侧显示当前任务和当前应用 / 窗口标题。
-- **展开**：默认鼠标悬停在小岛上就展开，移开自动收起；在岛内点一下会让它保持展开（方便输入），点外面或按 Esc 收起。也可以按快捷键（默认 `⌃⌥T`）或点击切换。展开后列出 Apple 提醒事项里未完成的条目，可以勾选完成、新增、把某条设为“当前任务”。
+- **展开**：默认鼠标悬停在小岛上就展开，移开自动收起；在岛内点一下会让它保持展开（方便输入），点外面或按 Esc 收起。也可以按快捷键（默认 `⌃⌥T`）或点击切换。展开后列出 Apple 提醒事项里未完成的条目，可以勾选完成、新增、把某条设为“当前任务”，上下拖动条目调整顺序（顺序只保存在本机，不会改动“提醒事项”App 里的排序；没拖过的条目按日期、优先级排在后面）。在“今天”或“已计划”范围下新增的提醒会自动设为今天到期，否则会被范围过滤掉。
 - **自动识别当前活动**，两种模式：
   - **应用 + 窗口标题**：每秒读取前台应用和聚焦窗口标题（需“辅助功能”权限）。
   - **OCR**：按设定间隔截取前台窗口，用 Vision 识别中英文文字（需“屏幕录制”权限）。文字只留在内存，不写盘。
@@ -64,6 +64,7 @@ scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg
 | `SettingsWindow.swift` | 设置窗口与快捷键录制 |
 | `NotchShape.swift` | 刘海形状、弹簧动画、MorphText（改编自 CodeIsland） |
 | `ActivityMonitor.swift` / `ScreenOCR.swift` | 前台应用、窗口标题、OCR |
-| `RemindersStore.swift` | EventKit 读取 / 完成 / 新增提醒 |
+| `RemindersStore.swift` | EventKit 读取 / 完成 / 新增提醒，保存拖动后的顺序 |
 | `HotKey.swift` | Carbon 全局快捷键 |
 | `FocusIslandCore/ActivityMatcher.swift` | 活动文本 ↔ 提醒标题匹配 |
+| `FocusIslandCore/ManualOrder.swift` | 拖动排序的合并规则 |

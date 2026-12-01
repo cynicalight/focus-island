@@ -61,6 +61,8 @@ enum IslandAnimation {
     /// Close: critically damped so the bottom edge never overshoots above the notch.
     static let close = Animation.spring(response: 0.38, dampingFraction: 1.0)
     static let micro = Animation.easeOut(duration: 0.12)
+    /// Rows sliding out of the way while one is dragged.
+    static let reorder = Animation.spring(response: 0.26, dampingFraction: 0.86)
     /// Window shrink waits for the close spring to settle.
     static let closeSettle: TimeInterval = 0.5
 }

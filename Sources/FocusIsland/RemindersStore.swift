@@ -1,3 +1,4 @@
+import FocusIslandCore
 import EventKit
 import SwiftUI
 
@@ -91,11 +92,17 @@ final class RemindersStore {
 
     private static let excludedKey = "excludedListIDs"
     private static let scopeKey = "reminderScope"
+    private static let orderKey = "manualOrder"
 
     private(set) var items: [TodoItem] = []
     private(set) var lists: [ReminderList] = []
     private(set) var access: Access = .unknown
     private(set) var lastError: String?
+
+    /// Drag-to-reorder result; IDs not in it fall back to `TodoItem.ordered` after the ordered ones.
+    @ObservationIgnored private var manualOrder: [String] = UserDefaults.standard.stringArray(forKey: orderKey) ?? [] {
+        didSet { UserDefaults.standard.set(manualOrder, forKey: Self.orderKey) }
+    }
 
     /// Hidden lists are stored as exclusions so newly created lists show up by default.
     var excludedListIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: excludedKey) ?? []) {
@@ -159,7 +166,8 @@ final class RemindersStore {
             }
         }
         let now = Date.now
-        let sorted = fetched.filter { !$0.title.isEmpty && scope.includes($0, now: now) }.sorted(by: TodoItem.ordered)
+        let filtered = fetched.filter { !$0.title.isEmpty && scope.includes($0, now: now) }.sorted(by: TodoItem.ordered)
+        let sorted = ManualOrder.apply(manualOrder, to: filtered, id: \.id)
         if sorted != items { items = sorted }
         onChange?()
     }
@@ -170,22 +178,41 @@ final class RemindersStore {
         do {
             try store.save(reminder, commit: true)
             items.removeAll { $0.id == item.id }
+            manualOrder.removeAll { $0 == item.id }
             onChange?()
         } catch {
             lastError = error.localizedDescription
         }
     }
 
+    /// Moves the visible item `id` to `destination` (index in `items` after the move) and saves the order.
+    func move(_ id: String, to destination: Int) {
+        guard let source = items.firstIndex(where: { $0.id == id }) else { return }
+        let target = min(max(destination, 0), items.count - 1)
+        guard source != target else { return }
+        items.insert(items.remove(at: source), at: target)
+        manualOrder = ManualOrder.merge(visible: items.map(\.id), into: manualOrder)
+    }
+
     func add(title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, access == .granted else { return }
-        guard let calendar = store.defaultCalendarForNewReminders() else {
-            lastError = "没有默认的提醒事项列表"
+        let visible = store.calendars(for: .reminder).filter { !excludedListIDs.contains($0.calendarIdentifier) }
+        // Save into a list the island shows, or the new reminder would vanish right away.
+        let defaultCalendar = store.defaultCalendarForNewReminders()
+        guard let calendar = visible.first(where: { $0.calendarIdentifier == defaultCalendar?.calendarIdentifier })
+            ?? visible.first(where: \.allowsContentModifications)
+        else {
+            lastError = "没有可添加的提醒事项列表"
             return
         }
         let reminder = EKReminder(eventStore: store)
         reminder.title = trimmed
         reminder.calendar = calendar
+        // Like adding inside Reminders' Today / Scheduled lists: date it today (all-day) so it stays in scope.
+        if scope != .all {
+            reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        }
         do {
             try store.save(reminder, commit: true)
             lastError = nil
