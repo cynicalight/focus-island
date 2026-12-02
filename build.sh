@@ -4,14 +4,19 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 swift build -c release --arch arm64 --arch x86_64
-BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/FocusIsland"
+PRODUCTS="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 APP="build/FocusIsland.app"
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/FocusIsland"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+cp "$PRODUCTS/FocusIsland" "$APP/Contents/MacOS/FocusIsland"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# ditto keeps the framework's Versions symlinks.
+ditto "$PRODUCTS/Sparkle.framework" "$SPARKLE"
+# The XPC services are only needed by sandboxed apps.
+rm -rf "$SPARKLE/Versions/B/XPCServices" "$SPARKLE/XPCServices"
 # Readable by every user regardless of the builder's umask (copies keep these modes on install).
 chmod -R u=rwX,go=rX "$APP"
 
@@ -28,7 +33,13 @@ find_identity() {
 }
 IDENTITY="${SIGN_IDENTITY:-$(find_identity "FocusIsland Release")}"
 IDENTITY="${IDENTITY:-$(find_identity "Apple Development")}"
-codesign --force --options runtime --timestamp=none --sign "${IDENTITY:--}" "$APP"
+# Inside-out: Sparkle's helpers, the framework, then the app. Sparkle checks that an update is
+# signed by the same certificate as the running app, so all of it uses one identity.
+sign() { codesign --force --options runtime --timestamp=none --sign "${IDENTITY:--}" "$@"; }
+sign "$SPARKLE/Versions/B/Autoupdate"
+sign "$SPARKLE/Versions/B/Updater.app"
+sign "$SPARKLE"
+sign --entitlements Resources/FocusIsland.entitlements "$APP"
 echo "Built $APP (signed with: $(codesign -dvv "$APP" 2>&1 | awk -F= '/^Authority=/ {print $2; exit}' || true))"
 
 if [[ "${1:-}" == "--run" ]]; then

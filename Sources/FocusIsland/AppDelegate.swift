@@ -3,13 +3,14 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let state = AppState()
+    private let updater = AppUpdater()
     private var island: IslandController!
     private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         island = IslandController(state: state)
-        settings = SettingsWindowController(state: state)
+        settings = SettingsWindowController(state: state, updater: updater)
         state.openSettings = { [weak self] in
             self?.island.collapse()
             self?.settings.show()
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(toggleIsland), keyEquivalent: ""
         ))
         menu.addItem(NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "刷新提醒事项", action: #selector(reloadReminders), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "打开“提醒事项”", action: #selector(openReminders), keyEquivalent: ""))
@@ -50,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleIsland() { island.toggle() }
 
     @objc private func openSettings() { settings.show() }
+
+    @objc private func checkForUpdates() { updater.checkForUpdates() }
 
     /// Opening the app again (Finder, Spotlight, `open`) shows Settings: the reliable entry
     /// point when the status item is hidden behind the notch.

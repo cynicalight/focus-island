@@ -7,15 +7,18 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController {
     private let state: AppState
+    private let updater: AppUpdater
     private var window: NSWindow?
 
-    init(state: AppState) {
+    init(state: AppState, updater: AppUpdater) {
         self.state = state
+        self.updater = updater
     }
 
     func show() {
         if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(state: state)))
+            let view = SettingsView(state: state, updater: updater)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "FocusIsland 设置"
             window.styleMask = [.titled, .closable, .resizable]
             window.setContentSize(NSSize(width: 480, height: 640))
@@ -30,6 +33,7 @@ final class SettingsWindowController {
 
 private struct SettingsView: View {
     @Bindable var state: AppState
+    @Bindable var updater: AppUpdater
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     @State private var sectionsText = ""
@@ -123,6 +127,18 @@ private struct SettingsView: View {
                 Text("分区")
             } footer: {
                 Text("按标签分区，逗号分隔，按顺序显示，空分区也会显示。标签来自“提醒事项”里的标签，以及备注里写的 #标签。带多个标签的提醒归入最靠前的分区，没有匹配标签的归入最后一个分区；留空则不分区。把提醒拖进别的分区时，岛把它备注的第一行改成 #标签（EventKit 改不了真正的标签），所以在“提醒事项”里它是备注文字，不会出现在标签筛选里。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("自动检查更新", isOn: $updater.automaticallyChecks)
+                Button("检查更新…", action: updater.checkForUpdates)
+                    .disabled(!updater.canCheck)
+            } header: {
+                Text("更新")
+            } footer: {
+                Text("当前版本 \(AppUpdater.currentVersion)。每天检查一次 GitHub Releases，有新版本时提示下载安装。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

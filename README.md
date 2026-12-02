@@ -22,7 +22,7 @@ macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和�
 
 放行只需要一次。之后的版本都用同一张证书签名，覆盖安装后，已经授予的“辅助功能”“屏幕录制”和“完全磁盘访问权限”都会保留。
 
-目前没有自动更新：新版本发布后，到 Releases 下载新的 dmg 覆盖安装即可。
+从 0.4.0 起自带自动更新（[Sparkle](https://sparkle-project.org)）：每天检查一次 GitHub Releases，有新版本时弹窗提示，确认后自动下载、替换并重启。也可以在菜单栏图标 →“检查更新…”或设置 → 更新里手动检查、关闭自动检查。0.3.0 及更早的版本没有这个功能，需要手动装一次 0.4.0。
 
 首次启动会请求“提醒事项”和“辅助功能”权限；切到 OCR 模式时请求“屏幕录制”。按“提醒事项”里的真正标签分区需要手动授予“完全磁盘访问权限”（见下方“设置 → 分区”）。
 
@@ -33,12 +33,18 @@ macOS 刘海（顶部栏）里的“当前在做什么”提醒岛。交互和�
 ```bash
 ./build.sh --run      # 生成通用二进制的 build/FocusIsland.app 并启动
 swift test            # 匹配逻辑的单元测试
-scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg
+scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg 和 build/appcast.xml
 ```
 
-`build.sh` 按以下顺序选签名证书：`SIGN_IDENTITY` 环境变量 → 钥匙串里的 `FocusIsland Release` → `Apple Development` → ad-hoc。不用 ad-hoc 是因为 macOS 按签名证书记录权限，证书不变，重新构建后就不用重新授权。
+`build.sh` 按以下顺序选签名证书：`SIGN_IDENTITY` 环境变量 → 钥匙串里的 `FocusIsland Release` → `Apple Development` → ad-hoc。不用 ad-hoc 是因为 macOS 按签名证书记录权限，证书不变，重新构建后就不用重新授权。Sparkle.framework 会嵌进 `Contents/Frameworks` 并用同一张证书签名；自签名证书没有 Team ID，所以 app 带了 `com.apple.security.cs.disable-library-validation` 权限，否则 hardened runtime 不允许加载这个框架。
 
 发布用的 `FocusIsland Release` 是一张自签名代码签名证书，私钥只存在维护者的登录钥匙串里。换了证书，所有用户升级后都要重新授予权限，所以 `scripts/release.sh` 找不到这张证书时会直接报错退出。
+
+### 发版与自动更新
+
+1. 改 `Resources/Info.plist` 里的 `CFBundleShortVersionString` 和 `CFBundleVersion`（Sparkle 按 `CFBundleVersion` 比较新旧，必须递增）。
+2. 运行 `scripts/release.sh`，生成 dmg 和 `appcast.xml`。appcast 里带 dmg 的 EdDSA 签名，签名用的私钥由 Sparkle 的 `generate_keys` 生成，存在维护者的登录钥匙串里；对应公钥是 Info.plist 里的 `SUPublicEDKey`。私钥丢了，已安装的版本就再也收不到更新。
+3. 把两个文件都传到同一个 release：`gh release create v<版本> build/FocusIsland-<版本>.dmg build/appcast.xml`。已安装的 app 读取 `releases/latest/download/appcast.xml`，所以每个 release 都必须带上自己的 appcast，并且是 Latest。
 
 ## 设置
 
@@ -54,6 +60,7 @@ scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg
 | 显示的提醒事项 | 范围：全部 / 今天（今天到期和已过期）/ 已计划（设了日期的），与“提醒事项”App 里的智能列表规则一致；再逐个开关普通列表，新建的列表默认显示 |
 | 顺序 | 默认把拖动后的名次写进提醒的 priority（1…9，第 9 条之后共用 9），岛内改为一律先按优先级排；想让“提醒事项”显示同样的顺序，需把那边列表的排序切成“优先级”，条目原有优先标记会被覆盖。关掉后顺序只存本机 |
 | 分区 | 逗号分隔的标签，默认 `ongoing, todo`，空分区也会显示。提醒归入第一个匹配的分区，没有匹配标签的归入最后一个；留空不分区。标签有两个来源：“提醒事项”里的真正标签，以及备注里写的 `#标签`。真正标签 EventKit 不提供，是从“提醒事项”的本地数据库只读读取的（私有格式，系统更新后可能失效），需要给 FocusIsland“完全磁盘访问权限”：点岛内黄色提示会打开该设置并在访达里选中 FocusIsland.app，拖进列表、打开开关后重启 FocusIsland。把条目拖到别的分区时，岛把备注第一行改成该分区的 `#标签`（拖到最后一个分区就去掉这行）；岛内显示和编辑备注时都隐藏这行，保存时它保持在第一行。带真正分区标签的提醒要在“提醒事项”里去掉标签才能换分区 |
+| 更新 | 自动检查更新开关（默认开，每天一次）和“检查更新…”按钮，显示当前版本 |
 
 ## 图标
 
@@ -65,7 +72,8 @@ scripts/release.sh    # 生成 build/FocusIsland-<版本>.dmg
 |---|---|
 | `IslandController.swift` | 置顶无边框面板、悬停/点击/快捷键展开收起、点外部或 Esc 收起、点岛内其它位置结束行内编辑 |
 | `IslandView.swift` | 收起条与展开列表 UI |
-| `SettingsWindow.swift` | 设置窗口与快捷键录制 |
+| `SettingsWindow.swift` | 设置窗口、快捷键录制、更新设置 |
+| `AppUpdater.swift` | Sparkle 自动更新、手动检查更新 |
 | `NotchShape.swift` | 刘海形状、弹簧动画、MorphText（改编自 CodeIsland） |
 | `ActivityMonitor.swift` / `ScreenOCR.swift` | 前台应用、窗口标题、OCR |
 | `RemindersStore.swift` | EventKit 读取 / 完成 / 新增 / 编辑提醒；按分区分组；拖动顺序写回优先级或本机列表，跨分区时改写备注第一行的 `#标签` |
