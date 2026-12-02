@@ -180,14 +180,6 @@ private struct PermissionHints: View {
             if state.mode == .ocr && !state.screenCaptureGranted {
                 hint("OCR 需要“屏幕录制”权限", pane: .screenCapture)
             }
-            if state.reminders.tagsUnavailable {
-                Button(action: Permissions.requestFullDiskAccess) {
-                    Label("读不到标签：把 FocusIsland 拖进“完全磁盘访问权限”列表并打开，再重启 FocusIsland", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.yellow)
-                }
-                .buttonStyle(.plain)
-            }
             if !state.shortcutRegistered {
                 Text("快捷键 \(state.shortcut.display) 被其他应用占用，请在设置中重新录制")
                     .font(.system(size: 11))

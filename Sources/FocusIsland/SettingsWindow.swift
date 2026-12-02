@@ -123,6 +123,15 @@ private struct SettingsView: View {
                         // Apply once the text forms a complete list, so a trailing comma doesn't flicker sections.
                         if !text.trimmingCharacters(in: .whitespaces).hasSuffix(",") { applySections() }
                     }
+                // Notes-line #tags work without it; only Reminders' real tags need Full Disk Access.
+                if state.reminders.tagsUnavailable {
+                    LabeledContent("“提醒事项”里的真正标签") {
+                        Button("授予完全磁盘访问权限…", action: Permissions.requestFullDiskAccess)
+                    }
+                    Text("备注第一行的 #标签 不需要这个权限。想让“提醒事项”里打的真正标签也参与分区，就把 FocusIsland 拖进“完全磁盘访问权限”列表并打开，再重启 FocusIsland。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("分区")
             } footer: {
