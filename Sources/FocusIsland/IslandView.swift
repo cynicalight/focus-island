@@ -2,6 +2,19 @@ import FocusIslandCore
 import AppKit
 import SwiftUI
 
+/// The expanded island's look: one accent, three text levels, fixed radii and fills.
+private enum IslandStyle {
+    static let accent = Color.orange
+    static let primary = Color.white.opacity(0.92)
+    static let secondary = Color.white.opacity(0.55)
+    static let tertiary = Color.white.opacity(0.35)
+    static let rowRadius: CGFloat = 12
+    static let cardRadius: CGFloat = 14
+    static let hoverFill = 0.06
+    static let pinnedFill = 0.10
+    static let dragFill = 0.14
+}
+
 struct IslandView: View {
     let state: AppState
     let onToggle: () -> Void
@@ -63,18 +76,15 @@ private struct CollapsedBar: View {
 
     @ViewBuilder private var leading: some View {
         if state.isExpanded {
-            Label {
-                Text("待办 \(state.reminders.items.count)")
-            } icon: {
-                Image(systemName: "checklist")
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
+            Text("\(state.reminders.scope.title) · \(state.reminders.items.count) 项")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(IslandStyle.primary)
+                .lineLimit(1)
         } else if let focus = state.focusItem {
             HStack(spacing: 5) {
                 Image(systemName: state.pinnedItem != nil ? "scope" : "sparkle.magnifyingglass")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(IslandStyle.accent)
                 MorphText(focus.title)
             }
         } else {
@@ -87,19 +97,14 @@ private struct CollapsedBar: View {
 
     @ViewBuilder private var trailing: some View {
         if state.isExpanded {
-            HStack(spacing: 10) {
-                Text(state.shortcut.display)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
-                Button(action: state.openSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-                .help("设置")
-                .accessibilityLabel("设置")
+            Button(action: state.openSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(IslandStyle.secondary)
             }
+            .buttonStyle(.plain)
+            .help("设置 · 展开快捷键 \(state.shortcut.display)")
+            .accessibilityLabel("设置")
         } else if state.focusItem != nil {
             HStack(spacing: 5) {
                 MorphText(state.activity.appName, font: .system(size: 11), color: .white.opacity(0.6))
@@ -117,52 +122,57 @@ private struct ExpandedContent: View {
     let state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ActivityHeader(state: state)
-            DashedLine()
+        VStack(alignment: .leading, spacing: 12) {
+            ActivityCard(state: state)
             PermissionHints(state: state)
             TodoList(state: state)
             AddReminderField(state: state)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
     }
 }
 
-private struct ActivityHeader: View {
+/// Current app and the reminder it seems to match; outlined in the accent when there is a match.
+private struct ActivityCard: View {
     let state: AppState
 
     var body: some View {
         let activity = state.activity
-        HStack(alignment: .top, spacing: 10) {
-            AppIcon(path: activity.bundlePath, size: 28)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        let matched = state.matchedItem
+        let shape = RoundedRectangle(cornerRadius: IslandStyle.cardRadius, style: .continuous)
+        HStack(spacing: 10) {
+            AppIcon(path: activity.bundlePath, size: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
                     Text(activity.isEmpty ? "正在识别…" : activity.appName)
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(state.mode == .ocr ? "OCR" : "窗口")
-                        .font(.system(size: 9, weight: .bold))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(.white.opacity(0.12), in: Capsule())
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(IslandStyle.primary)
+                        .layoutPriority(1)
+                    if !activity.detail.isEmpty, activity.detail != activity.appName {
+                        Text("· " + activity.detail)
+                            .font(.system(size: 11))
+                            .foregroundStyle(IslandStyle.secondary)
+                    }
                 }
-                if !activity.detail.isEmpty {
-                    Text(activity.detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(2)
-                }
-                if let matched = state.matchedItem {
-                    Label("看起来在做：\(matched.title)", systemImage: "sparkle.magnifyingglass")
+                .lineLimit(1)
+                if let matched {
+                    Text("正在做：\(matched.title)")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(IslandStyle.accent)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.white.opacity(0.05), in: shape)
+        .overlay(shape.strokeBorder(IslandStyle.accent.opacity(matched == nil ? 0 : 0.55), lineWidth: 1))
+        .opacity(matched == nil ? 0.7 : 1)
+        .help("识别方式：" + (state.mode == .ocr ? "OCR" : "应用 + 窗口标题"))
+        .animation(IslandAnimation.micro, value: matched?.id)
     }
 }
 
@@ -208,8 +218,8 @@ private struct TodoList: View {
     private static let rowHeight: CGFloat = 42
     /// The row being edited also holds a notes field of up to three lines.
     private static let editRowHeight: CGFloat = 78
-    private static let headerHeight: CGFloat = 24
-    private static let emptyHeight: CGFloat = 32
+    private static let headerHeight: CGFloat = 26
+    private static let emptyHeight: CGFloat = 30
     private static let maxListHeight: CGFloat = 330
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -238,7 +248,7 @@ private struct TodoList: View {
         if items.isEmpty && (reminders.sectionTags.isEmpty || reminders.access != .granted) {
             Text(reminders.access == .granted ? "没有未完成的提醒事项" : "等待提醒事项授权…")
                 .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(IslandStyle.secondary)
                 .frame(maxWidth: .infinity, minHeight: 60)
         } else {
             // Empty sections stay visible so rows can be dragged into them.
@@ -254,6 +264,9 @@ private struct TodoList: View {
             let lineY = crossDrop.flatMap { drop in
                 sections[drop.section].range.isEmpty ? nil : layout.slots.first { $0.drop == drop }?.y
             }
+            // The list name is noise while every row comes from the same list.
+            let showsList = Set(items.map(\.listTitle)).count > 1
+            let overflows = layout.height > Self.maxListHeight
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(sections.enumerated()), id: \.offset) { sectionIndex, section in
@@ -263,25 +276,21 @@ private struct TodoList: View {
                                 .frame(height: Self.headerHeight)
                         }
                         if section.range.isEmpty {
-                            Text("拖到这里")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(isTarget ? 0.8 : 0.3))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .strokeBorder(isTarget ? Color.orange : .white.opacity(0.15), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                )
+                            EmptySectionSlot(isTarget: isTarget)
                                 .frame(height: Self.emptyHeight)
                         }
                         ForEach(section.range.map { ($0, items[$0]) }, id: \.1.id) { index, item in
-                            row(item, index: index, source: source, target: target)
+                            row(item, index: index, showsList: showsList, source: source, target: target)
                         }
                     }
                 }
+                // Completed rows collapse and added rows slide in. In-section drops commit in a
+                // transaction with animations disabled, which this doesn't override.
+                .animation(reduceMotion ? nil : IslandAnimation.reorder, value: items.map(\.id))
                 .overlay(alignment: .topLeading) {
                     if let lineY {
                         Capsule()
-                            .fill(Color.orange)
+                            .fill(IslandStyle.accent)
                             .frame(height: 2)
                             .padding(.horizontal, 8)
                             .offset(y: lineY - 1)
@@ -290,16 +299,29 @@ private struct TodoList: View {
             }
             .scrollIndicators(.never)
             .frame(height: min(layout.height, Self.maxListHeight))
+            // Soft edges instead of a hard cut when the list scrolls.
+            .mask {
+                if overflows {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 8)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                    }
+                } else {
+                    Color.black
+                }
+            }
             .animation(reduceMotion ? nil : IslandAnimation.reorder, value: drop)
         }
     }
 
-    private func row(_ item: TodoItem, index: Int, source: Int?, target: Int?) -> some View {
+    private func row(_ item: TodoItem, index: Int, showsList: Bool, source: Int?, target: Int?) -> some View {
         let isDragged = index == source
         return TodoRow(
             item: item,
             // The section markers the island writes are shown as sections, not as notes.
             notes: NoteTags.removing(state.reminders.sectionTags, from: item.notes),
+            showsList: showsList,
             isPinned: state.pinnedID == item.id,
             isMatched: state.matchedID == item.id,
             isDragged: isDragged,
@@ -314,6 +336,7 @@ private struct TodoList: View {
         .frame(height: state.editingID == item.id ? Self.editRowHeight : Self.rowHeight)
         .offset(y: isDragged ? drag?.offset ?? 0 : shift(index, source: source, target: target))
         .zIndex(isDragged ? 1 : 0)
+        .transition(.opacity.combined(with: .offset(y: 6)))
         // Dragging inside the title field selects text, so an editing row doesn't reorder.
         .gesture(reorderGesture(item.id), including: state.editingID == nil ? .all : .subviews)
     }
@@ -404,20 +427,41 @@ private struct SectionHeader: View {
     let isTarget: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("#" + title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isTarget ? Color.orange : .white.opacity(0.7))
-            Text("\(count)")
-                .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.4))
+        HStack(spacing: 0) {
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(isTarget ? IslandStyle.accent : IslandStyle.secondary)
+            if count > 0 {
+                Text(" · \(count)")
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(IslandStyle.tertiary)
+            }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .frame(maxHeight: .infinity, alignment: .bottom)
-        .padding(.bottom, 3)
+        .padding(.bottom, 5)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct EmptySectionSlot: View {
+    let isTarget: Bool
+
+    var body: some View {
+        Text("拖一条到这里开始")
+            .font(.system(size: 11))
+            .foregroundStyle(isTarget ? IslandStyle.accent : IslandStyle.tertiary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isTarget ? IslandStyle.accent : .white.opacity(0.12),
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 3])
+                    )
+            )
     }
 }
 
@@ -425,6 +469,8 @@ private struct TodoRow: View {
     let item: TodoItem
     /// Notes to show, with the island's section markers removed.
     let notes: String?
+    /// Whether the subtitle names the reminder's list (only when rows come from several lists).
+    let showsList: Bool
     let isPinned: Bool
     let isMatched: Bool
     let isDragged: Bool
@@ -439,43 +485,36 @@ private struct TodoRow: View {
     private enum Field { case title, notes }
 
     @State private var hovering = false
+    @State private var hoveringCheck = false
     @State private var checked = false
     @FocusState private var focus: Field?
 
     var body: some View {
         HStack(spacing: 10) {
-            Button {
-                withAnimation(IslandAnimation.micro) { checked = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: onComplete)
-            } label: {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(checked ? Color.orange : item.listColor)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("完成 \(item.title)")
+            checkbox
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     if isEditing {
                         editor
                     } else {
                         Text(item.title)
                             .font(.system(size: 13, weight: isPinned ? .semibold : .regular))
-                            .foregroundStyle(.white.opacity(checked ? 0.4 : 1))
+                            .foregroundStyle(checked ? IslandStyle.tertiary : IslandStyle.primary)
                             .strikethrough(checked)
                             .lineLimit(1)
-                        subtitle
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.system(size: 11))
+                                .foregroundStyle(IslandStyle.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .help(notes ?? "")
+                        }
                     }
                 }
                 Spacer(minLength: 0)
-                if isPinned {
-                    Image(systemName: "scope").foregroundStyle(.orange)
-                } else if isMatched {
-                    Image(systemName: "sparkle.magnifyingglass").foregroundStyle(.orange.opacity(0.8))
-                } else if hovering && !isDragged && !isEditing {
-                    Text("设为当前 · 双击编辑").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
-                }
+                if !isEditing { trailing }
             }
             .contentShape(Rectangle())
             // A tap gesture (not a Button) so a drag that ends over the row doesn't toggle the pin.
@@ -488,16 +527,88 @@ private struct TodoRow: View {
             .accessibilityAction(named: "编辑") { onBeginEdit() }
             .help((isPinned ? "取消“当前任务”" : "设为当前任务") + " · 双击编辑标题和备注")
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
         .frame(maxHeight: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(.white.opacity(isDragged ? 0.16 : (isPinned ? 0.12 : (hovering ? 0.07 : 0))))
+            RoundedRectangle(cornerRadius: IslandStyle.rowRadius, style: .continuous)
+                .fill(.white.opacity(background))
         )
+        .overlay(alignment: .leading) {
+            // The current task is marked by a short accent bar on the row's leading edge.
+            if isPinned {
+                Capsule()
+                    .fill(IslandStyle.accent)
+                    .frame(width: 2.5, height: 18)
+                    .padding(.leading, 2)
+            }
+        }
         .shadow(color: .black.opacity(isDragged ? 0.5 : 0), radius: 8, y: 3)
+        .opacity(checked ? 0.6 : 1)
         .onHover { hovering = $0 }
         .animation(IslandAnimation.micro, value: hovering)
         .animation(IslandAnimation.micro, value: isDragged)
+        .animation(IslandAnimation.micro, value: isPinned)
+    }
+
+    private var background: Double {
+        if isDragged { return IslandStyle.dragFill }
+        if isPinned { return IslandStyle.pinnedFill }
+        return hovering ? IslandStyle.hoverFill : 0
+    }
+
+    /// Thin ring in the list's color; hovering previews the check.
+    private var checkbox: some View {
+        Button {
+            withAnimation(IslandAnimation.micro) { checked = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: onComplete)
+        } label: {
+            ZStack {
+                if checked {
+                    Circle().fill(IslandStyle.accent)
+                } else {
+                    Circle().strokeBorder(item.listColor, lineWidth: 1.5)
+                }
+                if checked || hoveringCheck {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8, weight: .heavy))
+                        .foregroundStyle(checked ? Color.black : item.listColor.opacity(0.7))
+                }
+            }
+            .frame(width: 17, height: 17)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveringCheck = $0 }
+        .accessibilityLabel("完成 \(item.title)")
+    }
+
+    /// Pin state, then the due date as a chip at the far end.
+    private var trailing: some View {
+        HStack(spacing: 6) {
+            if isPinned {
+                Image(systemName: "scope").foregroundStyle(IslandStyle.accent)
+            } else if hovering && !isDragged {
+                Button(action: onPin) {
+                    Image(systemName: "scope").foregroundStyle(IslandStyle.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("设为当前任务")
+                .accessibilityHidden(true)
+            } else if isMatched {
+                Image(systemName: "sparkle.magnifyingglass").foregroundStyle(IslandStyle.accent.opacity(0.8))
+            }
+            if let due = item.due {
+                let color = item.isOverdue ? Color.red : (item.isDueToday ? IslandStyle.accent : IslandStyle.secondary)
+                Text(Self.dueText(due, hasTime: item.dueHasTime))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(color)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(color.opacity(0.15), in: Capsule())
+            }
+        }
+        .font(.system(size: 11, weight: .semibold))
     }
 
     /// Title and notes fields. Return saves, Tab switches field, leaving both fields saves too.
@@ -521,28 +632,15 @@ private struct TodoRow: View {
             guard old != nil, new == nil else { return }
             onCommitEdit()
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 3)
-        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private var subtitle: some View {
-        HStack(spacing: 6) {
-            Text(item.listTitle)
-            if let due = item.due {
-                Text(Self.dueText(due, hasTime: item.dueHasTime))
-                    .foregroundStyle(item.isOverdue ? .red : (item.isDueToday ? .orange : .white.opacity(0.5)))
-            }
-            if let line = Self.oneLine(notes) {
-                Text(line)
-                    .foregroundStyle(.white.opacity(0.55))
-                    .truncationMode(.tail)
-                    .help(notes ?? "")
-            }
-        }
-        .font(.system(size: 10))
-        .foregroundStyle(.white.opacity(0.45))
-        .lineLimit(1)
+    /// List name (only across several lists) and the notes on one line; nil when both are empty.
+    private var subtitle: String? {
+        let parts = [showsList ? item.listTitle : nil, Self.oneLine(notes)].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Notes squeezed to one line for the subtitle; nil when blank.
@@ -572,39 +670,31 @@ private struct AddReminderField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "plus.circle.fill")
-                .foregroundStyle(.white.opacity(focused ? 0.9 : 0.4))
-            TextField("添加到提醒事项…", text: $text)
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(focused ? IslandStyle.accent : IslandStyle.secondary)
+            TextField("新提醒", text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .foregroundStyle(.white)
+                .foregroundStyle(IslandStyle.primary)
                 .focused($focused)
                 .onSubmit {
                     state.add(title: text)
                     text = ""
+                    // Stay in the field so several reminders can be added in a row.
+                    focused = true
                 }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.white.opacity(focused ? 0.10 : 0.06), in: Capsule())
+        .overlay(Capsule().strokeBorder(IslandStyle.accent.opacity(focused ? 0.5 : 0), lineWidth: 1))
+        .animation(IslandAnimation.micro, value: focused)
         .disabled(state.reminders.access != .granted)
     }
 }
 
 // MARK: - Small pieces
-
-private struct DashedLine: View {
-    var body: some View {
-        GeometryReader { geo in
-            Path { p in
-                p.move(to: .zero)
-                p.addLine(to: CGPoint(x: geo.size.width, y: 0))
-            }
-            .stroke(.white.opacity(0.15), style: StrokeStyle(lineWidth: 0.5, dash: [4, 3]))
-        }
-        .frame(height: 0.5)
-    }
-}
 
 struct AppIcon: View {
     let path: String?

@@ -12,12 +12,13 @@ private final class KeyablePanel: NSPanel {
 
 /// First click on a non-activating panel fires SwiftUI actions instead of only focusing it.
 private final class IslandHostingView<Content: View>: NSHostingView<Content> {
-    /// Called for clicks outside text fields; returning true swallows the click.
-    var onMouseDown: (() -> Bool)?
+    /// Called for every click with whether it landed in a text field; returning true swallows the click.
+    var onMouseDown: ((_ inTextField: Bool) -> Bool)?
 
     override func mouseDown(with event: NSEvent) {
         window?.makeKey()
-        if !isInTextField(hitTest(convert(event.locationInWindow, from: nil))), onMouseDown?() == true { return }
+        let inTextField = isInTextField(hitTest(convert(event.locationInWindow, from: nil)))
+        if onMouseDown?(inTextField) == true { return }
         super.mouseDown(with: event)
     }
 
@@ -76,12 +77,14 @@ final class IslandController {
             onHover: { [weak self] in self?.hoverChanged($0) }
         ))
         host.sizingOptions = []
-        host.onMouseDown = { [weak self] in
+        host.onMouseDown = { [weak self] inTextField in
             guard let self else { return false }
+            // Any click inside keeps a hover-opened island open, so typing into a field
+            // (e.g. adding several reminders) isn't cut off when the pointer drifts away.
             self.openedByHover = false
             // SwiftUI keeps a text field focused when the click lands on plain content, so a click
             // anywhere else ends the inline edit itself; the click only ends the edit.
-            guard self.state.editingID != nil else { return false }
+            guard !inTextField, self.state.editingID != nil else { return false }
             self.state.commitEditing()
             self.panel.makeFirstResponder(nil)
             return true
