@@ -12,6 +12,10 @@ struct TodoItem: Identifiable, Equatable, Sendable {
     let listColor: Color
     let priority: Int
     let created: Date?
+    /// Real Reminders tags (from `ReminderTags`, not EventKit); empty when unreadable.
+    var labels: [String] = []
+    /// Real tags plus `#tags` written in the notes, which is how the island moves items between sections.
+    var tags: [String] { labels + NoteTags.tags(in: notes) }
 
     var isOverdue: Bool {
         guard let due else { return false }
@@ -48,6 +52,21 @@ struct TodoItem: Identifiable, Equatable, Sendable {
         if lp != rp { return lp < rp }
         return (lhs.created ?? .distantPast) < (rhs.created ?? .distantPast)
     }
+
+    /// Priority-first order for when the island drives Reminders' order: unset (0) goes last,
+    /// ties fall back to the due-date/creation order.
+    static func orderedByPriority(_ lhs: TodoItem, _ rhs: TodoItem) -> Bool {
+        let lp = lhs.priority == 0 ? 10 : lhs.priority
+        let rp = rhs.priority == 0 ? 10 : rhs.priority
+        if lp != rp { return lp < rp }
+        return ordered(lhs, rhs)
+    }
+}
+
+struct TodoSection: Equatable {
+    /// Section tag; nil for the single flat list.
+    let title: String?
+    let range: Range<Int>
 }
 
 struct ReminderList: Identifiable, Equatable {
@@ -93,11 +112,48 @@ final class RemindersStore {
     private static let excludedKey = "excludedListIDs"
     private static let scopeKey = "reminderScope"
     private static let orderKey = "manualOrder"
+    private static let syncOrderKey = "syncOrderToPriority"
+    private static let sectionsKey = "sectionTags"
 
+    /// Grouped by section when `sectionTags` is set: items of one section are contiguous, in section order.
     private(set) var items: [TodoItem] = []
     private(set) var lists: [ReminderList] = []
     private(set) var access: Access = .unknown
     private(set) var lastError: String?
+    /// The Reminders stores couldn't be read, so every reminder counts as untagged.
+    private(set) var tagsUnavailable = false
+
+    /// Section tags in display order; empty = one flat list. Untagged reminders go to the last section.
+    var sectionTags: [String] = UserDefaults.standard.stringArray(forKey: sectionsKey) ?? ["ongoing", "todo"] {
+        didSet {
+            guard sectionTags != oldValue else { return }
+            UserDefaults.standard.set(sectionTags, forKey: Self.sectionsKey)
+            Task { await reload() }
+        }
+    }
+
+    /// Contiguous `items` ranges per section (empty ones included); one untitled section without sections.
+    var sections: [TodoSection] {
+        guard !sectionTags.isEmpty else { return [TodoSection(title: nil, range: items.indices)] }
+        var result: [TodoSection] = []
+        var start = 0
+        for (index, tag) in sectionTags.enumerated() {
+            var end = start
+            while end < items.count, TagSections.section(for: items[end].tags, in: sectionTags) == index { end += 1 }
+            result.append(TodoSection(title: tag, range: start..<end))
+            start = end
+        }
+        return result
+    }
+
+    /// Writes the drag order into reminder priorities instead of a local-only list.
+    var syncsOrderToPriority: Bool = UserDefaults.standard.object(forKey: syncOrderKey) as? Bool ?? true {
+        didSet {
+            guard syncsOrderToPriority != oldValue else { return }
+            UserDefaults.standard.set(syncsOrderToPriority, forKey: Self.syncOrderKey)
+            Task { await reload() }
+        }
+    }
 
     /// Drag-to-reorder result; IDs not in it fall back to `TodoItem.ordered` after the ordered ones.
     @ObservationIgnored private var manualOrder: [String] = UserDefaults.standard.stringArray(forKey: orderKey) ?? [] {
@@ -155,6 +211,8 @@ final class RemindersStore {
         let selected = calendars.filter { !excludedListIDs.contains($0.calendarIdentifier) }
         // An empty calendar array would mean "all lists" to EventKit.
         let fetched: [TodoItem]
+        // Tags come from disk, off the main actor, while EventKit fetches.
+        let tagsTask = sectionTags.isEmpty ? nil : Task.detached(priority: .userInitiated) { ReminderTags.load() }
         if selected.isEmpty {
             fetched = []
         } else {
@@ -166,9 +224,19 @@ final class RemindersStore {
             }
         }
         let now = Date.now
-        let filtered = fetched.filter { !$0.title.isEmpty && scope.includes($0, now: now) }.sorted(by: TodoItem.ordered)
-        let sorted = ManualOrder.apply(manualOrder, to: filtered, id: \.id)
-        if sorted != items { items = sorted }
+        let tags = await tagsTask?.value
+        let unavailable = tagsTask != nil && tags == nil
+        if unavailable != tagsUnavailable { tagsUnavailable = unavailable }
+        var filtered = fetched.filter { !$0.title.isEmpty && scope.includes($0, now: now) }
+        if let tags {
+            for index in filtered.indices { filtered[index].labels = tags[filtered[index].id] ?? [] }
+        }
+        // With the priorities carrying the order, the local list would fight them.
+        let sorted = syncsOrderToPriority
+            ? filtered.sorted(by: TodoItem.orderedByPriority)
+            : ManualOrder.apply(manualOrder, to: filtered.sorted(by: TodoItem.ordered), id: \.id)
+        let grouped = TagSections.group(sorted, sections: sectionTags, tags: \.tags).flatMap { $0 }
+        if grouped != items { items = grouped }
         onChange?()
     }
 
@@ -185,13 +253,103 @@ final class RemindersStore {
         }
     }
 
-    /// Moves the visible item `id` to `destination` (index in `items` after the move) and saves the order.
-    func move(_ id: String, to destination: Int) {
-        guard let source = items.firstIndex(where: { $0.id == id }) else { return }
-        let target = min(max(destination, 0), items.count - 1)
-        guard source != target else { return }
-        items.insert(items.remove(at: source), at: target)
-        manualOrder = ManualOrder.merge(visible: items.map(\.id), into: manualOrder)
+    /// Saves an inline edit of the title and the notes body (the notes minus the section marker,
+    /// which stays on the first line). A blank title, or text equal to the current one, is left alone.
+    func edit(_ id: String, title: String, notesBody: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
+        let current = items[index]
+        let newTitle = ReminderTitle.edited(title, original: current.title)
+        let oldBody = NoteTags.composing(marker: nil, body: NoteTags.removing(sectionTags, from: current.notes))
+        let bodyChanged = NoteTags.composing(marker: nil, body: notesBody) != oldBody
+        guard newTitle != nil || bodyChanged else { return }
+        if let newTitle { reminder.title = newTitle }
+        if bodyChanged {
+            let marker = NoteTags.sectionMarker(in: current.notes, sections: sectionTags)
+            reminder.notes = NoteTags.composing(marker: marker, body: notesBody)
+        }
+        do {
+            try store.save(reminder, commit: true)
+            lastError = nil
+            var edited = TodoItem(reminder)
+            edited.labels = current.labels
+            items[index] = edited
+            onChange?()
+        } catch {
+            store.reset()
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Moves `id` to `position` among section `sectionIndex`'s items (counted after the move) and
+    /// saves the order. Crossing sections rewrites the `#tag` marker in the reminder's notes,
+    /// because EventKit can't write real tags.
+    func move(_ id: String, toSection sectionIndex: Int, position: Int) {
+        let sections = self.sections
+        guard let source = items.firstIndex(where: { $0.id == id }),
+              let from = sections.firstIndex(where: { $0.range.contains(source) }),
+              sections.indices.contains(sectionIndex) else { return }
+        let range = sections[sectionIndex].range
+        let lower = range.lowerBound - (sectionIndex > from ? 1 : 0)
+        let count = range.count - (sectionIndex == from ? 1 : 0)
+        let target = lower + min(max(position, 0), count)
+        guard sectionIndex != from || target != source else { return }
+
+        var moved = items[source]
+        var edited: EKReminder?
+        if sectionIndex != from {
+            // The last section collects everything unmatched, so it needs no marker.
+            let tag = sectionIndex == sectionTags.count - 1 ? nil : sectionTags[sectionIndex]
+            let notes = NoteTags.moving(moved.notes, to: tag, sections: sectionTags)
+            guard TagSections.section(for: moved.labels + NoteTags.tags(in: notes), in: sectionTags) == sectionIndex else {
+                lastError = "“\(moved.title)”在“提醒事项”里带有分区标签，要在那边去掉标签才能换分区"
+                return
+            }
+            guard let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
+            reminder.notes = notes
+            edited = reminder
+            let labels = moved.labels
+            moved = TodoItem(reminder)
+            moved.labels = labels
+        }
+        items.remove(at: source)
+        items.insert(moved, at: target)
+        persistMove(edited)
+    }
+
+    /// Saves the moved reminder's notes and the new order — every visible rank as its priority
+    /// (1…9) when that sync is on, otherwise the local list — in one commit.
+    private func persistMove(_ edited: EKReminder?) {
+        do {
+            var dirty = false
+            // commit() only flushes saved objects; an edited-but-unsaved reminder is dropped.
+            if let edited {
+                try store.save(edited, commit: false)
+                dirty = true
+            }
+            if syncsOrderToPriority {
+                for (item, priority) in zip(items, OrderPriority.priorities(items.count)) {
+                    // Reuse the edited instance so its unsaved-to-disk notes aren't overwritten.
+                    let reminder = item.id == edited?.calendarItemIdentifier
+                        ? edited : store.calendarItem(withIdentifier: item.id) as? EKReminder
+                    guard let reminder, reminder.priority != priority else { continue }
+                    reminder.priority = priority
+                    try store.save(reminder, commit: false)
+                    dirty = true
+                }
+                // The local list is no longer the source of truth once priorities carry the order.
+                if dirty, !manualOrder.isEmpty { manualOrder = [] }
+            } else {
+                manualOrder = ManualOrder.merge(visible: items.map(\.id), into: manualOrder)
+            }
+            guard dirty else { return }
+            try store.commit()
+            lastError = nil
+        } catch {
+            store.reset()
+            lastError = error.localizedDescription
+        }
+        Task { await reload() }
     }
 
     func add(title: String) {

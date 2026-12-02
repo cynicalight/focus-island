@@ -40,6 +40,12 @@ final class AppState {
         didSet { UserDefaults.standard.set(pinnedID, forKey: Keys.pinned) }
     }
 
+    /// Reminder being edited inline; the panel's Esc handler checks it before collapsing.
+    var editingID: String?
+    var editingText = ""
+    /// Notes draft without the section marker line, which the store keeps first.
+    var editingNotes = ""
+
     var mode: ActivityMonitor.Mode {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: Keys.mode)
@@ -78,6 +84,8 @@ final class AppState {
 
     let reminders = RemindersStore()
     @ObservationIgnored var onDisplayChange: (() -> Void)?
+    /// Set by IslandController: typing into a row needs the panel to be key.
+    @ObservationIgnored var onBeginEditing: () -> Void = {}
     /// Set by AppDelegate; the island's gear button calls it (the status item may be hidden by the notch).
     @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored private var monitor: ActivityMonitor!
@@ -140,6 +148,32 @@ final class AppState {
         reminders.add(title: title)
     }
 
+    // MARK: Inline edit
+
+    func beginEditing(_ item: TodoItem) {
+        guard editingID != item.id else { return }
+        editingText = item.title
+        editingNotes = NoteTags.removing(reminders.sectionTags, from: item.notes) ?? ""
+        editingID = item.id
+        onBeginEditing()
+    }
+
+    /// Saves the drafts; a blank or unchanged edit just ends the edit.
+    func commitEditing() {
+        guard let id = editingID else { return }
+        editingID = nil
+        reminders.edit(id, title: editingText, notesBody: editingNotes)
+        editingText = ""
+        editingNotes = ""
+    }
+
+    func cancelEditing() {
+        guard editingID != nil else { return }
+        editingID = nil
+        editingText = ""
+        editingNotes = ""
+    }
+
     // MARK: Activity
 
     private func update(activity new: Activity) {
@@ -153,6 +187,8 @@ final class AppState {
     }
 
     private func rematch() {
+        // The edited reminder may have been completed or deleted elsewhere.
+        if let editingID, !reminders.items.contains(where: { $0.id == editingID }) { cancelEditing() }
         let candidates = reminders.items.map { ActivityMatcher.Candidate(id: $0.id, title: $0.title) }
         let id = ActivityMatcher.bestMatch(context: activity.matchingContext, candidates: candidates)
         if id != matchedID { matchedID = id }

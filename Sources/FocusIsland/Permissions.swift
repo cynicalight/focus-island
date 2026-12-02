@@ -20,6 +20,14 @@ enum Permissions {
         case accessibility = "Privacy_Accessibility"
         case screenCapture = "Privacy_ScreenCapture"
         case reminders = "Privacy_Reminders"
+        case fullDiskAccess = "Privacy_AllFiles"
+    }
+
+    /// Full Disk Access has no request prompt and doesn't list apps by itself: open the pane and
+    /// show this .app in Finder so it can be dragged into the list (or added with +).
+    static func requestFullDiskAccess() {
+        open(.fullDiskAccess)
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     static func open(_ pane: Pane) {

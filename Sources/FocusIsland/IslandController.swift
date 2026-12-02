@@ -12,12 +12,22 @@ private final class KeyablePanel: NSPanel {
 
 /// First click on a non-activating panel fires SwiftUI actions instead of only focusing it.
 private final class IslandHostingView<Content: View>: NSHostingView<Content> {
-    var onMouseDown: (() -> Void)?
+    /// Called for clicks outside text fields; returning true swallows the click.
+    var onMouseDown: (() -> Bool)?
 
     override func mouseDown(with event: NSEvent) {
-        onMouseDown?()
         window?.makeKey()
+        if !isInTextField(hitTest(convert(event.locationInWindow, from: nil))), onMouseDown?() == true { return }
         super.mouseDown(with: event)
+    }
+
+    private func isInTextField(_ view: NSView?) -> Bool {
+        var view = view
+        while let current = view, current !== self {
+            if current is NSTextField || current is NSText { return true }
+            view = current.superview
+        }
+        return false
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -66,7 +76,16 @@ final class IslandController {
             onHover: { [weak self] in self?.hoverChanged($0) }
         ))
         host.sizingOptions = []
-        host.onMouseDown = { [weak self] in self?.openedByHover = false }
+        host.onMouseDown = { [weak self] in
+            guard let self else { return false }
+            self.openedByHover = false
+            // SwiftUI keeps a text field focused when the click lands on plain content, so a click
+            // anywhere else ends the inline edit itself; the click only ends the edit.
+            guard self.state.editingID != nil else { return false }
+            self.state.commitEditing()
+            self.panel.makeFirstResponder(nil)
+            return true
+        }
         panel.contentView = host
         self.panel = panel
 
@@ -79,6 +98,7 @@ final class IslandController {
             MainActor.assumeIsolated { self?.refreshScreen() }
         }
         state.onDisplayChange = { [weak self] in self?.refreshScreen() }
+        state.onBeginEditing = { [weak self] in self?.panel.makeKeyAndOrderFront(nil) }
         installMonitors()
     }
 
@@ -104,6 +124,7 @@ final class IslandController {
     func collapse() {
         hoverWork?.cancel()
         guard state.isExpanded else { return }
+        state.commitEditing()
         openedByHover = false
         withAnimation(IslandAnimation.close) { state.isExpanded = false }
         let work = DispatchWorkItem { [weak self] in
@@ -164,10 +185,14 @@ final class IslandController {
         }) {
             monitors.append(global)
         }
-        // Esc collapses while the panel is key.
+        // Esc cancels an inline edit first; otherwise it collapses while the panel is key.
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             guard let self, event.keyCode == 53, self.state.isExpanded, event.window === self.panel else { return event }
-            self.collapse()
+            if self.state.editingID != nil {
+                self.state.cancelEditing()
+            } else {
+                self.collapse()
+            }
             return nil
         }) {
             monitors.append(local)

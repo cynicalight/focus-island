@@ -1,3 +1,4 @@
+import FocusIslandCore
 import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
@@ -31,6 +32,7 @@ private struct SettingsView: View {
     @Bindable var state: AppState
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
+    @State private var sectionsText = ""
 
     var body: some View {
         Form {
@@ -99,14 +101,50 @@ private struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                Toggle("拖动顺序写入提醒事项优先级", isOn: syncBinding)
+            } header: {
+                Text("顺序")
+            } footer: {
+                Text("提醒事项没有对外的顺序字段，所以拖动的名次写进 priority（1…9，第 9 条之后共用 9）。要让两边显示一致，把“提醒事项”里这些列表的排序切成“优先级”；打开后岛内顺序以优先级为准，条目原有的优先标记会被覆盖。关闭后拖动只改本机顺序。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                TextField("分区标签", text: $sectionsText, prompt: Text("ongoing, todo"))
+                    .onSubmit(applySections)
+                    .onChange(of: sectionsText) { _, text in
+                        // Apply once the text forms a complete list, so a trailing comma doesn't flicker sections.
+                        if !text.trimmingCharacters(in: .whitespaces).hasSuffix(",") { applySections() }
+                    }
+            } header: {
+                Text("分区")
+            } footer: {
+                Text("按标签分区，逗号分隔，按顺序显示，空分区也会显示。标签来自“提醒事项”里的标签，以及备注里写的 #标签。带多个标签的提醒归入最靠前的分区，没有匹配标签的归入最后一个分区；留空则不分区。把提醒拖进别的分区时，岛把它备注的第一行改成 #标签（EventKit 改不了真正的标签），所以在“提醒事项”里它是备注文字，不会出现在标签筛选里。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(minWidth: 420, minHeight: 420)
-        .onAppear { loginStatus = SMAppService.mainApp.status }
+        .onAppear {
+            loginStatus = SMAppService.mainApp.status
+            sectionsText = state.reminders.sectionTags.joined(separator: ", ")
+        }
     }
 
     private var scopeBinding: Binding<ReminderScope> {
         Binding { state.reminders.scope } set: { state.reminders.scope = $0 }
+    }
+
+    private var syncBinding: Binding<Bool> {
+        Binding { state.reminders.syncsOrderToPriority } set: { state.reminders.syncsOrderToPriority = $0 }
+    }
+
+    private func applySections() {
+        state.reminders.sectionTags = TagSections.parse(sectionsText)
     }
 
     private var launchAtLogin: Binding<Bool> {
