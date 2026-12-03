@@ -135,8 +135,12 @@ final class AppState {
 
     // MARK: Actions
 
+    /// Pinning makes the item the focus; its title goes to the clipboard so it can be pasted right away.
     func togglePin(_ item: TodoItem) {
         pinnedID = pinnedID == item.id ? nil : item.id
+        guard pinnedID != nil else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.title, forType: .string)
     }
 
     func complete(_ item: TodoItem) {

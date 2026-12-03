@@ -18,7 +18,7 @@ final class SettingsWindowController {
     func show() {
         if window == nil {
             let view = SettingsView(state: state, updater: updater)
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            let window = EditableWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "FocusIsland 设置"
             window.styleMask = [.titled, .closable, .resizable]
             window.setContentSize(NSSize(width: 480, height: 640))
@@ -28,6 +28,12 @@ final class SettingsWindowController {
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+private final class EditableWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        EditKeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
     }
 }
 
