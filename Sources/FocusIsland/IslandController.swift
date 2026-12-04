@@ -9,7 +9,7 @@ private final class KeyablePanel: NSPanel {
     /// The island overlaps the menu bar; AppKit would otherwise clamp it below on display changes.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        EditKeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
+        KeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
     }
 }
 

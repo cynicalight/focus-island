@@ -33,7 +33,7 @@ final class SettingsWindowController {
 
 private final class EditableWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        EditKeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
+        KeyEquivalents.perform(event) || super.performKeyEquivalent(with: event)
     }
 }
 
@@ -154,6 +154,15 @@ private struct SettingsView: View {
                 Text("更新")
             } footer: {
                 Text("当前版本 \(AppUpdater.currentVersion)。每天检查一次 GitHub Releases，有新版本时提示下载安装。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            // The status item can be hidden behind the notch, leaving no other way to quit.
+            Section {
+                Button("退出 FocusIsland", role: .destructive) { NSApp.terminate(nil) }
+            } footer: {
+                Text("也可以在小岛或这个窗口里按 ⌘Q。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
