@@ -50,7 +50,9 @@ struct IslandView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         // A fixed proposal keeps the island's layout independent of the panel, which is fitted to it.
         .frame(height: layout.expandedMaxHeight, alignment: .top)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // minHeight 0 lets the root take the panel's height instead of the island's: a root taller than
+        // the collapsed panel gets centered by NSHostingView, pushing the bar up off screen.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .animation(expanded ? IslandAnimation.open : IslandAnimation.close, value: expanded)
         .environment(\.colorScheme, .dark)
     }
