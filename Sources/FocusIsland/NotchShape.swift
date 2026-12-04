@@ -63,7 +63,7 @@ enum IslandAnimation {
     static let micro = Animation.easeOut(duration: 0.12)
     /// Rows sliding out of the way while one is dragged.
     static let reorder = Animation.spring(response: 0.26, dampingFraction: 0.86)
-    /// Window shrink waits for the close spring to settle.
+    /// Window shrinks wait for the running spring to settle.
     static let closeSettle: TimeInterval = 0.5
 }
 

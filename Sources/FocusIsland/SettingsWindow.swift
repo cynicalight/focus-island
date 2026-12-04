@@ -209,7 +209,7 @@ private struct SettingsView: View {
     }
 }
 
-/// Click, then press a combination containing ⌃, ⌥ or ⌘. Esc cancels.
+/// Click, then press a function key or a combination containing ⌃, ⌥ or ⌘. Esc cancels.
 private struct ShortcutRecorderField: View {
     let state: AppState
     @State private var recording = false

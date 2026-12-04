@@ -5,23 +5,26 @@ struct IslandLayout: Equatable {
     var hasNotch: Bool
     var barHeight: CGFloat
     var notchWidth: CGFloat
+    /// The expanded island grows with its content up to this height (bar included).
+    var expandedMaxHeight: CGFloat
 
     static let wingWidth: CGFloat = 136
     static let flatBarWidth: CGFloat = 380
     static let expandedContentWidth: CGFloat = 440
-    static let expandedMaxHeight: CGFloat = 580
     /// Room on each side for NotchPanelShape's top "wings", which draw outside its rect.
     static let shoulder: CGFloat = 16
 
-    static let placeholder = IslandLayout(hasNotch: false, barHeight: 24, notchWidth: 0)
+    static let placeholder = IslandLayout(hasNotch: false, barHeight: 24, notchWidth: 0, expandedMaxHeight: 580)
+    static let maxHeightFraction: CGFloat = 0.8
 
     var collapsedWidth: CGFloat { hasNotch ? notchWidth + 2 * Self.wingWidth : Self.flatBarWidth }
     var expandedWidth: CGFloat { max(Self.expandedContentWidth, collapsedWidth) }
 
-    init(hasNotch: Bool, barHeight: CGFloat, notchWidth: CGFloat) {
+    init(hasNotch: Bool, barHeight: CGFloat, notchWidth: CGFloat, expandedMaxHeight: CGFloat) {
         self.hasNotch = hasNotch
         self.barHeight = barHeight
         self.notchWidth = notchWidth
+        self.expandedMaxHeight = expandedMaxHeight
     }
 
     init(screen: NSScreen) {
@@ -29,6 +32,7 @@ struct IslandLayout: Equatable {
         let right = screen.auxiliaryTopRightArea?.width ?? 0
         hasNotch = left > 0 || right > 0
         notchWidth = hasNotch ? screen.frame.width - left - right : 0
+        expandedMaxHeight = (screen.frame.height * Self.maxHeightFraction).rounded(.down)
         let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
         if screen.safeAreaInsets.top > 0 {
             barHeight = screen.safeAreaInsets.top

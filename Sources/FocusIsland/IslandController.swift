@@ -44,11 +44,16 @@ final class IslandController {
     /// Short dwell before hover opens the island, so sweeping across the menu bar doesn't.
     private static let hoverOpenDelay: TimeInterval = 0.15
     private static let hoverCloseDelay: TimeInterval = 0.35
+    /// Extra panel height so the open spring's overshoot isn't clipped.
+    private static let overshootSlack: CGFloat = 12
 
     private let state: AppState
     private var panel: KeyablePanel!
     private var shrinkWork: DispatchWorkItem?
     private var hoverWork: DispatchWorkItem?
+    private var fitWork: DispatchWorkItem?
+    /// The island's laid-out height, reported by IslandView.
+    private var islandHeight: CGFloat = 0
     /// Hover-opened islands close when the pointer leaves; any click inside makes them stay.
     private var openedByHover = false
     private var monitors: [Any] = []
@@ -77,7 +82,8 @@ final class IslandController {
         let host = IslandHostingView(rootView: IslandView(
             state: state,
             onToggle: { [weak self] in self?.toggle() },
-            onHover: { [weak self] in self?.hoverChanged($0) }
+            onHover: { [weak self] in self?.hoverChanged($0) },
+            onHeightChange: { [weak self] in self?.islandHeightChanged($0) }
         ))
         host.sizingOptions = []
         host.onMouseDown = { [weak self] inTextField in
@@ -115,8 +121,10 @@ final class IslandController {
     private func expand(byHover: Bool) {
         shrinkWork?.cancel()
         hoverWork?.cancel()
+        fitWork?.cancel()
         openedByHover = byHover
-        setFrame(expanded: true)
+        // Room for the opening content; the island's measured height trims it once the spring settles.
+        setFrame(expanded: true, height: state.layout.expandedMaxHeight)
         // Hover must not take key focus from the app the user is typing in.
         if byHover {
             panel.orderFrontRegardless()
@@ -129,6 +137,7 @@ final class IslandController {
 
     func collapse() {
         hoverWork?.cancel()
+        fitWork?.cancel()
         guard state.isExpanded else { return }
         state.commitEditing()
         openedByHover = false
@@ -160,17 +169,39 @@ final class IslandController {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// Grows the panel at once so growing content is never clipped; shrinks it only after the
+    /// spring settles. A panel taller than the island would swallow clicks meant for windows below.
+    private func islandHeightChanged(_ height: CGFloat) {
+        islandHeight = height
+        guard state.isExpanded else { return }
+        fitWork?.cancel()
+        if fittedHeight > panel.frame.height {
+            setFrame(expanded: true)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.state.isExpanded else { return }
+            self.setFrame(expanded: true)
+        }
+        fitWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + IslandAnimation.closeSettle, execute: work)
+    }
+
+    private var fittedHeight: CGFloat {
+        min(state.layout.expandedMaxHeight, islandHeight + Self.overshootSlack)
+    }
+
     private func refreshScreen() {
         guard let screen = Displays.screen(for: state.displayID) else { return }
         state.layout = IslandLayout(screen: screen)
         setFrame(expanded: state.isExpanded)
     }
 
-    private func setFrame(expanded: Bool) {
+    private func setFrame(expanded: Bool, height: CGFloat? = nil) {
         guard let screen = Displays.screen(for: state.displayID) else { return }
         let layout = state.layout
         let width = (expanded ? layout.expandedWidth : layout.collapsedWidth) + 2 * IslandLayout.shoulder
-        let height = expanded ? IslandLayout.expandedMaxHeight : layout.barHeight
+        let height = height ?? (expanded ? fittedHeight : layout.barHeight)
         let frame = NSRect(
             x: screen.frame.midX - width / 2,
             y: screen.frame.maxY - height,

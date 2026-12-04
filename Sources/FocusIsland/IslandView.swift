@@ -19,6 +19,8 @@ struct IslandView: View {
     let state: AppState
     let onToggle: () -> Void
     let onHover: (Bool) -> Void
+    /// The island's laid-out height; the controller fits the panel to it.
+    let onHeightChange: (CGFloat) -> Void
 
     var body: some View {
         let layout = state.layout
@@ -45,6 +47,9 @@ struct IslandView: View {
             .fill(.black)
         )
         .onHover(perform: onHover)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+        // A fixed proposal keeps the island's layout independent of the panel, which is fitted to it.
+        .frame(height: layout.expandedMaxHeight, alignment: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(expanded ? IslandAnimation.open : IslandAnimation.close, value: expanded)
         .environment(\.colorScheme, .dark)
@@ -220,10 +225,11 @@ private struct TodoList: View {
     private static let editRowHeight: CGFloat = 78
     private static let headerHeight: CGFloat = 26
     private static let emptyHeight: CGFloat = 30
-    private static let maxListHeight: CGFloat = 330
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drag: (id: String, offset: CGFloat)?
+    /// The list got less height than its rows need and scrolls.
+    @State private var overflows = false
 
     /// Where a dragged row would land: `position` among section `section`'s items after the move.
     private struct Drop: Equatable {
@@ -266,7 +272,6 @@ private struct TodoList: View {
             }
             // The list name is noise while every row comes from the same list.
             let showsList = Set(items.map(\.listTitle)).count > 1
-            let overflows = layout.height > Self.maxListHeight
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(sections.enumerated()), id: \.offset) { sectionIndex, section in
@@ -298,7 +303,9 @@ private struct TodoList: View {
                 }
             }
             .scrollIndicators(.never)
-            .frame(height: min(layout.height, Self.maxListHeight))
+            // Takes what the island's height cap leaves, never more than the rows need.
+            .frame(maxHeight: layout.height)
+            .onGeometryChange(for: Bool.self) { $0.size.height < layout.height - 0.5 } action: { overflows = $0 }
             // Soft edges instead of a hard cut when the list scrolls.
             .mask {
                 if overflows {
