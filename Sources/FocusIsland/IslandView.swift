@@ -525,11 +525,6 @@ private struct TodoRow: View {
                 Spacer(minLength: 0)
                 if !isEditing { trailing }
             }
-            .contentShape(Rectangle())
-            // A tap gesture (not a Button) so a drag that ends over the row doesn't toggle the pin.
-            // The two-click gesture resolves first, so a double-click never also toggles the pin.
-            .onTapGesture(count: 2, perform: onBeginEdit)
-            .onTapGesture(perform: onPin)
             .accessibilityElement(children: isEditing ? .contain : .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(named: isPinned ? "取消当前任务" : "设为当前任务", onPin)
@@ -543,6 +538,11 @@ private struct TodoRow: View {
             RoundedRectangle(cornerRadius: IslandStyle.rowRadius, style: .continuous)
                 .fill(.white.opacity(background))
         )
+        // The whole rounded row is the hit area, not just the text; the checkbox and scope buttons
+        // inside still take their own clicks.
+        .contentShape(RoundedRectangle(cornerRadius: IslandStyle.rowRadius, style: .continuous))
+        // A tap gesture (not a Button) so a drag that ends over the row doesn't toggle the pin.
+        .onTapGesture(perform: tapped)
         .overlay(alignment: .leading) {
             // The current task is marked by a short accent bar on the row's leading edge.
             if isPinned {
@@ -564,6 +564,21 @@ private struct TodoRow: View {
         if isDragged { return IslandStyle.dragFill }
         if isPinned { return IslandStyle.pinnedFill }
         return hovering ? IslandStyle.hoverFill : 0
+    }
+
+    /// The first click pins at once instead of waiting out the double-click interval (a separate
+    /// two-click gesture delays it, and a second click during that wait turned it into an edit).
+    /// The second click of a double-click undoes that pin change and starts the edit.
+    private func tapped() {
+        switch NSApp.currentEvent?.clickCount ?? 1 {
+        case 1:
+            onPin()
+        case 2:
+            onPin()
+            onBeginEdit()
+        default:
+            break
+        }
     }
 
     /// Thin ring in the list's color; hovering previews the check.
